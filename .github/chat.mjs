@@ -1,10 +1,10 @@
 // Prueba Mi Familia con tres personas contra una copia local de Firebase
 import { chromium } from 'playwright-core';
 import assert from 'node:assert';
-const nav = await chromium.launch({ channel: 'chrome' }), mal = [];
+const nav = await chromium.launch({ channel: 'chrome', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }), mal = [];
 const abre = async (nombre, tel) => {
   const c = await nav.newContext({ viewport: { width: 360, height: 800 } });
-  await c.addInitScript(() => { window.NUBE_PRUEBA = { p: 'demo-mi-servicio', k: 'x', local: 1 }; window.Telefono = { compartir: x => window.com = x, hablar() {}, chat: x => (window.srv ||= []).push(x), chatListo: () => true, bateria() {} }; });
+  await c.addInitScript(() => { window.NUBE_PRUEBA = { p: 'demo-mi-servicio', k: 'x', local: 1 }; window.Telefono = { compartir: x => window.com = x, hablar() {}, chat: x => (window.srv ||= []).push(x), chatListo: () => true, bateria() {}, archivo: (n, t, x) => window.arch = [n, t, atob(x).length] }; });
   const g = await c.newPage(); g.on('pageerror', e => mal.push(nombre + ': ' + e.message)); await g.route(/fonts\./, r => r.abort());
   await g.goto('file://' + process.cwd() + '/pantalla/index.html', { waitUntil: 'domcontentloaded' });
   await g.click('[data-a=reg]'); await g.fill('#f-n', nombre); await g.fill('#f-t', tel); await g.fill('#f-k', 'secreta1'); await g.click('#dk'); await g.waitForSelector('[data-a=unir]'); return g;
@@ -25,8 +25,12 @@ await a.waitForSelector('.li:has-text("Jorge") .nu'); console.log('llegó en', D
 // foto
 const [fc] = await Promise.all([a.waitForEvent('filechooser'), a.click('[data-a=foto]')]); await fc.setFiles({ name: 'f.png', mimeType: 'image/png', buffer: await a.screenshot() }); await j.waitForSelector('.b img'); await a.fill('#tx', 'Mira la foto'); await a.click('#es .go'); await j.waitForSelector('.b:has-text("Mira la foto")');
 await j.screenshot({ path: 'chat-1.png' });
+// audio y archivo de casi 4 MB
+await a.click('[data-a=audio]'); await a.waitForSelector('#mi.rec'); await a.waitForTimeout(1500); await a.click('[data-a=audio]'); await j.locator('.b [data-a=baja]').click(); await j.waitForSelector('.b audio');
+await a.setInputFiles('#fa', { name: 'Receta.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(3900000, 65) }); await j.locator('.b:has-text("Receta.pdf") [data-a=baja]').click({ timeout: 60000 }); await j.waitForFunction(() => window.arch); assert.deepEqual(await j.evaluate(() => window.arch), ['Receta.pdf', 'application/pdf', 3900000]); console.log('audio y archivos bien');
+await a.locator('.b.yo', { hasText: 'Receta.pdf' }).locator('small').click(); await a.click('#dk'); await j.waitForFunction(() => !document.querySelector('#me').innerText.includes('Receta.pdf')); await cerrada(a);
 // borrar
-await a.locator('.b.yo', { hasText: 'Mira la foto' }).click(); await a.click('#dk'); await j.waitForSelector('text=Mensaje borrado');
+await a.locator('.b.yo', { hasText: 'Mira la foto' }).click(); await a.click('#dk'); await j.waitForFunction(() => !document.querySelector('#me').innerText.includes('Mira la foto'));
 // grupo y tercera persona, que no ve el chat directo de los otros
 const m = await abre('Mamá', '3131000004'); await m.click('[data-a=unir]'); await m.fill('#f-c', cod); await m.click('#dk'); await j.evaluate(() => window.atras()); await j.click('[data-t2=fam]'); await j.click('[data-a=acep]'); await m.waitForSelector('#nav:not([hidden])');
 await m.locator('.li', { hasText: 'Familia Palacios' }).click(); await m.fill('#tx', 'Comemos a las 3'); await m.click('#es .go'); await j.click('nav [data-t=cha]'); await j.waitForSelector('.li:has-text("Mamá: Comemos a las 3")');

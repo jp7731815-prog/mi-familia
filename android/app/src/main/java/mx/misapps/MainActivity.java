@@ -7,7 +7,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -36,10 +38,12 @@ public class MainActivity extends Activity {
     private static final int GUARDAR = 1, ABRIR = 2;
     /** Si la app está en pantalla no hace falta avisar. */
     static volatile boolean enPantalla;
+    private PermissionRequest microfono;
     private WebView web;
     private TextToSpeech voz;
     private boolean vozLista;
-    private String respaldo, pendiente;
+    private String pendiente;
+    private byte[] respaldo;
     private ValueCallback<Uri[]> archivo;
 
     @Override protected void onCreate(Bundle b) {
@@ -72,6 +76,13 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onPermissionRequest(PermissionRequest r) {
+                runOnUiThread(() -> {
+                    if (!r.getOrigin().toString().startsWith("https://appassets.androidplatform.net") || !Arrays.asList(r.getResources()).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) { r.deny(); return; }
+                    if (checkSelfPermission("android.permission.RECORD_AUDIO") == 0) r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                    else { microfono = r; requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, 4); }
+                });
+            }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> c, FileChooserParams p) {
                 if (archivo != null) archivo.onReceiveValue(null);
                 archivo = c;
@@ -151,12 +162,19 @@ public class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void guardar(String nombre, String datos) {
-            runOnUiThread(() -> {
-                respaldo = datos;
-                try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(nombre.endsWith(".csv") ? "text/csv" : "application/json").putExtra(Intent.EXTRA_TITLE, nombre), GUARDAR); }
-                catch (Exception e) { aviso("Este celular no deja guardar archivos."); }
-            });
+            runOnUiThread(() -> guardarArchivo(nombre, nombre.endsWith(".csv") ? "text/csv" : "application/json", datos.getBytes(StandardCharsets.UTF_8)));
         }
+        /** Guarda un archivo del chat (en base64) donde la persona escoja. */
+        @JavascriptInterface public void archivo(String nombre, String tipo, String base64) {
+            byte[] d = Base64.decode(base64, Base64.DEFAULT);
+            runOnUiThread(() -> guardarArchivo(nombre, tipo, d));
+        }
+    }
+
+    private void guardarArchivo(String nombre, String tipo, byte[] datos) {
+        respaldo = datos;
+        try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(tipo).putExtra(Intent.EXTRA_TITLE, nombre), GUARDAR); }
+        catch (Exception e) { aviso("Este celular no deja guardar archivos."); }
     }
 
     /** Lee en voz alta. La primera vez prepara la voz y guarda lo último que se pidió. */
@@ -181,13 +199,19 @@ public class MainActivity extends Activity {
         if (q == ABRIR && archivo != null) { archivo.onReceiveValue(u == null ? null : new Uri[]{u}); archivo = null; }
         if (q == GUARDAR && u != null) {
             if (respaldo == null) { aviso("No se guardó. Inténtalo otra vez."); return; }
-            try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(respaldo.getBytes(StandardCharsets.UTF_8)); aviso("Archivo guardado."); }
+            try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(respaldo); aviso("Archivo guardado."); }
             catch (Exception e) { aviso("No se pudo guardar el archivo."); }
         }
     }
 
     @Override public void onBackPressed() {
         web.evaluateJavascript("(()=>{const d=document.querySelector('dialog[open]');if(d){d.close();return true}return !!(window.atras&&window.atras())})()", v -> { if (!"true".equals(v)) finish(); });
+    }
+
+    @Override public void onRequestPermissionsResult(int q, String[] p, int[] r) {
+        if (q != 4 || microfono == null) return;
+        if (r.length > 0 && r[0] == 0) microfono.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else microfono.deny();
+        microfono = null;
     }
 
     @Override protected void onStart() { super.onStart(); enPantalla = true; }
