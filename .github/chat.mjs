@@ -22,6 +22,8 @@ await j.locator('.row', { hasText: 'Desconocido' }).locator('[data-a=quita]').cl
 // mensaje directo, al instante y con Visto
 await j.click('nav [data-t=cha]'); await j.locator('.li', { hasText: 'Abuelita' }).click(); await j.fill('#tx', 'Hola abuelita <b>1</b> https://example.com'); const t0 = Date.now(); await j.click('#es .go');
 await a.waitForSelector('.li:has-text("Jorge") .nu'); console.log('llegó en', Date.now() - t0, 'ms'); await a.locator('.li', { hasText: 'Jorge' }).click(); await a.waitForSelector('.b:has-text("Hola abuelita <b>1</b>") a'); await j.waitForSelector('.b.yo:has-text("Visto")');
+// con el chat abierto y sin mensajes nuevos, la pantalla se queda quieta
+await a.fill('#tx', 'Aquí estoy'); await a.click('#es .go'); await j.waitForSelector('.b:has-text("Aquí estoy")'); await j.waitForTimeout(2500); assert.ok(await j.evaluate(async () => { let n = 0; const o = new MutationObserver(l => n += l.length); o.observe(document.querySelector('#cha'), { childList: true }); await new Promise(r => setTimeout(r, 2000)); return n < 4; }), 'marca visto sin parar');
 // foto
 const [fc] = await Promise.all([a.waitForEvent('filechooser'), a.click('[data-a=foto]')]); await fc.setFiles({ name: 'f.png', mimeType: 'image/png', buffer: await a.screenshot() }); await j.waitForSelector('.b img'); await a.fill('#tx', 'Mira la foto'); await a.click('#es .go'); await j.waitForSelector('.b:has-text("Mira la foto")');
 await j.screenshot({ path: 'chat-1.png' });
